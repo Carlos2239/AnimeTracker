@@ -32,6 +32,9 @@
         <button class="nav-tab" data-tab="tierlist" type="button">
           Tier List
         </button>
+        <button class="nav-tab" data-tab="mongodb" type="button">
+          Colecciones &amp; Reseñas (MongoDB)
+        </button>
       </nav>
     </div>
   </header>
@@ -198,7 +201,151 @@
         <div class="tier-dropzone unassigned-dropzone" id="tier-unassigned" data-tier="Sin asignar"></div>
       </div>
     </section>
+
+    <!-- VISTA 4: COLECCIONES & RESEÑAS (MONGODB) -->
+    <section id="view-mongodb" class="view" aria-labelledby="mongodb-heading">
+      <div class="section-header">
+        <div>
+          <h1 id="mongodb-heading" class="section-title">Colecciones &amp; Reseñas (MongoDB)</h1>
+          <p class="section-subtitle">Documentación flexible en MongoDB Atlas: colecciones temáticas y reseñas con etiquetas.</p>
+        </div>
+        <span class="db-badge db-badge-nosql">MongoDB Atlas NoSQL</span>
+      </div>
+
+      <div class="mongo-layout">
+        <!-- BLOQUE 1: COLECCIONES PERSONALIZADAS -->
+        <div class="mongo-panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Colecciones Temáticas</h2>
+          </div>
+
+          <form id="custom-list-form" class="mongo-form" autocomplete="off">
+            <input type="hidden" id="custom-list-edit-id" value="" />
+            <div class="manual-field">
+              <label for="custom-list-name">Nombre de la colección *</label>
+              <input type="text" id="custom-list-name" class="manual-input" placeholder="Ej. Joyas de los 90s" required />
+            </div>
+            <div class="manual-field">
+              <label for="custom-list-desc">Descripción</label>
+              <input type="text" id="custom-list-desc" class="manual-input" placeholder="Breve descripción temática..." />
+            </div>
+            <div class="manual-field">
+              <label>Animes incluidos (de tu lista):</label>
+              <div id="custom-list-anime-picker" class="anime-picker-grid"></div>
+            </div>
+            <div class="mongo-form-actions">
+              <button type="button" id="custom-list-cancel-btn" class="btn btn-secondary hidden">Cancelar</button>
+              <button type="submit" id="custom-list-submit-btn" class="btn btn-primary">Crear colección</button>
+            </div>
+          </form>
+
+          <div id="custom-lists-container" class="mongo-cards-list"></div>
+        </div>
+
+        <!-- BLOQUE 2: RESEÑAS Y ETIQUETAS -->
+        <div class="mongo-panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Reseñas &amp; Etiquetas</h2>
+          </div>
+
+          <form id="review-form" class="mongo-form" autocomplete="off">
+            <input type="hidden" id="review-edit-id" value="" />
+            <div class="manual-field">
+              <label for="review-anime-select">Anime *</label>
+              <select id="review-anime-select" class="manual-input" required>
+                <option value="">Selecciona un anime guardado...</option>
+              </select>
+            </div>
+            <div class="manual-field">
+              <label for="review-opinion">Opinión / Notas *</label>
+              <textarea id="review-opinion" class="manual-input mongo-textarea" rows="3" placeholder="Escribe tu reseña o análisis..." required></textarea>
+            </div>
+            <div class="manual-field">
+              <label for="review-tags">Etiquetas (separadas por coma)</label>
+              <input type="text" id="review-tags" class="manual-input" placeholder="Ej. Buena animación, Shonen, Obra maestra" />
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="review-spoilers" />
+              <span>Contiene spoilers</span>
+            </label>
+            <div class="mongo-form-actions">
+              <button type="button" id="review-cancel-btn" class="btn btn-secondary hidden">Cancelar</button>
+              <button type="submit" id="review-submit-btn" class="btn btn-primary">Guardar reseña</button>
+            </div>
+          </form>
+
+          <div id="reviews-container" class="mongo-cards-list"></div>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <!-- MODAL DE DETALLE HÍBRIDO (SUPABASE SQL + MONGODB NOSQL) -->
+  <div id="hybrid-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="hybrid-modal-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <img id="hybrid-poster" class="hybrid-mini-poster" src="" alt="" />
+          <div>
+            <h2 id="hybrid-modal-title" class="modal-title">Detalle Híbrido</h2>
+            <p id="hybrid-modal-subtitle" class="modal-subtitle"></p>
+          </div>
+        </div>
+        <button type="button" id="hybrid-modal-close" class="btn-manual-close" aria-label="Cerrar modal">✕</button>
+      </div>
+
+      <div id="hybrid-loading" class="status-message loading hidden">
+        <span class="spinner"></span> Consultando Supabase PostgreSQL y MongoDB Atlas simultáneamente...
+      </div>
+
+      <div id="hybrid-body" class="hybrid-grid">
+        <!-- BLOQUE IZQUIERDO: SUPABASE SQL -->
+        <div class="hybrid-col">
+          <div class="hybrid-col-header">
+            <h3>Datos Estructurados &amp; Bitácora</h3>
+            <span class="db-badge db-badge-sql" id="hybrid-sql-badge">Supabase SQL</span>
+          </div>
+
+          <div id="hybrid-sql-summary" class="hybrid-summary-box"></div>
+
+          <div class="watch-logs-section">
+            <h4 class="watch-logs-title">Episodios vistos (watch_logs)</h4>
+            <form id="watch-log-form" class="watch-log-form" autocomplete="off">
+              <input type="hidden" id="watch-log-edit-id" value="" />
+              <div class="watch-log-inputs">
+                <input type="number" id="watch-log-ep" class="manual-input" min="1" placeholder="Ep #" required />
+                <input type="number" id="watch-log-rating" class="manual-input" min="1" max="10" placeholder="Nota (1-10)" />
+              </div>
+              <input type="text" id="watch-log-note" class="manual-input" placeholder="Nota del episodio..." />
+              <div class="mongo-form-actions">
+                <button type="button" id="watch-log-cancel-btn" class="btn btn-secondary hidden">Cancelar</button>
+                <button type="submit" id="watch-log-submit-btn" class="btn btn-primary">+ Registrar episodio</button>
+              </div>
+            </form>
+            <div id="watch-logs-list" class="watch-logs-list"></div>
+          </div>
+        </div>
+
+        <!-- BLOQUE DERECHO: MONGODB NOSQL -->
+        <div class="hybrid-col">
+          <div class="hybrid-col-header">
+            <h3>Reseñas &amp; Colecciones</h3>
+            <span class="db-badge db-badge-nosql" id="hybrid-nosql-badge">MongoDB NoSQL</span>
+          </div>
+
+          <div class="hybrid-nosql-section">
+            <h4 class="watch-logs-title">Colecciones personalizadas</h4>
+            <div id="hybrid-custom-lists" class="hybrid-tags-wrap"></div>
+          </div>
+
+          <div class="hybrid-nosql-section">
+            <h4 class="watch-logs-title">Reseñas en MongoDB</h4>
+            <div id="hybrid-reviews-list" class="mongo-cards-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 

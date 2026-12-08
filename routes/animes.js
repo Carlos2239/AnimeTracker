@@ -1,8 +1,10 @@
 const express = require('express');
-const mongoose = require('mongoose');
-const { Anime, ALLOWED_STATUSES, ALLOWED_TIERS } = require('../models/Anime');
+const supabase = require('../config/supabase');
 
 const router = express.Router();
+
+const ALLOWED_STATUSES = ['Viendo', 'Visto', 'Por ver', 'Dropeado'];
+const ALLOWED_TIERS = ['Sin asignar', 'S', 'A', 'B', 'C', 'D'];
 
 const ANILIST_URL = 'https://graphql.anilist.co';
 const KITSU_URL = 'https://kitsu.io/api/edge/anime';
@@ -164,20 +166,28 @@ router.get('/search', async (req, res) => {
   }
 });
 
-// GET /api/animes - Obtener todos los animes guardados
+// GET /api/animes - Obtener todos los animes guardados en Supabase
 router.get('/', async (req, res) => {
   try {
-    const animes = await Anime.find().sort({ updatedAt: -1 });
-    res.json(animes);
+    const { data, error } = await supabase
+      .from('animes')
+      .select('*')
+      .order('updated_at', { ascending: false });
+
+    if (error) {
+      return res.status(500).json({ message: 'Error al obtener los animes', error: error.message });
+    }
+
+    res.json(data || []);
   } catch (error) {
     res.status(500).json({ message: 'Error al obtener los animes', error: error.message });
   }
 });
 
-// POST /api/animes - Guardar un nuevo anime
+// POST /api/animes - Guardar un nuevo anime en Supabase
 router.post('/', async (req, res) => {
   try {
-    const { mal_id, title, image_url, episodes, status, isFavorite, tier } = req.body;
+    const { mal_id, title, image_url, episodes, status, is_favorite, tier } = req.body;
 
     if (!mal_id || !title || !image_url || !status) {
       return res.status(400).json({
@@ -197,7 +207,19 @@ router.post('/', async (req, res) => {
       });
     }
 
-    const existing = await Anime.findOne({ mal_id: Number(mal_id) });
+    const numericMalId = Number(mal_id);
+
+    const { data: existing, error: existingError } = await supabase
+      .from('animes')
+      .select('*')
+      .eq('mal_id', numericMalId)
+      .maybeSingle();
+
+    if (existingError) {
+      console.error('Error al verificar duplicados en Supabase:', existingError.message);
+      return res.status(500).json({ message: 'Error al verificar duplicados', error: existingError.message });
+    }
+
     if (existing) {
       return res.status(409).json({
         message: 'Este anime ya está guardado en tu lista.',
@@ -205,97 +227,131 @@ router.post('/', async (req, res) => {
       });
     }
 
-    const sanitizedFavorite = status === 'Visto' ? Boolean(isFavorite) : false;
+    const sanitizedFavorite = status === 'Visto' ? Boolean(is_favorite) : false;
 
-    const newAnime = new Anime({
-      mal_id: Number(mal_id),
+    const payload = {
+      mal_id: numericMalId,
       title: String(title).trim(),
       image_url: String(image_url).trim(),
       episodes: Number.isFinite(Number(episodes)) && Number(episodes) >= 0 ? Number(episodes) : 0,
       status,
-      isFavorite: sanitizedFavorite,
+      is_favorite: sanitizedFavorite,
       tier: tier || 'Sin asignar',
-    });
+    };
 
-    const savedAnime = await newAnime.save();
+    const { data: savedAnime, error: insertError } = await supabase
+      .from('animes')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (insertError) {
+      if (insertError.code === '23505') {
+        return res.status(409).json({ message: 'Este anime ya existe en tu lista.' });
+      }
+      console.error('Error al insertar anime en Supabase:', insertError.message);
+      return res.status(500).json({ message: 'Error al guardar el anime', error: insertError.message });
+    }
+
     res.status(201).json(savedAnime);
   } catch (error) {
-    if (error.code === 11000) {
-      return res.status(409).json({ message: 'Este anime ya existe en tu lista.' });
-    }
+    console.error('Error inesperado en POST /api/animes:', error.message);
     res.status(500).json({ message: 'Error al guardar el anime', error: error.message });
   }
 });
 
-// PUT /api/animes/:id - Actualizar status, isFavorite o tier
+// PUT /api/animes/:id - Actualizar status, is_favorite o tier en Supabase
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ message: 'ID de anime no válido.' });
+    const { data: currentAnime, error: fetchError } = await supabase
+      .from('animes')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (fetchError) {
+      return res.status(400).json({ message: 'ID de anime no válido o error al consultar.', error: fetchError.message });
     }
 
-    const anime = await Anime.findById(id);
-    if (!anime) {
+    if (!currentAnime) {
       return res.status(404).json({ message: 'Anime no encontrado.' });
     }
 
-    const { status, isFavorite, tier } = req.body;
+    const { status, is_favorite, isFavorite, tier } = req.body;
+    const nextStatus = status !== undefined ? status : currentAnime.status;
+    const nextTier = tier !== undefined ? tier : currentAnime.tier;
 
-    if (status !== undefined) {
-      if (!ALLOWED_STATUSES.includes(status)) {
-        return res.status(400).json({
-          message: `Estado no válido. Valores permitidos: ${ALLOWED_STATUSES.join(', ')}.`,
-        });
-      }
-      anime.status = status;
+    if (!ALLOWED_STATUSES.includes(nextStatus)) {
+      return res.status(400).json({
+        message: `Estado no válido. Valores permitidos: ${ALLOWED_STATUSES.join(', ')}.`,
+      });
     }
 
-    if (tier !== undefined) {
-      if (!ALLOWED_TIERS.includes(tier)) {
-        return res.status(400).json({
-          message: `Tier no válido. Valores permitidos: ${ALLOWED_TIERS.join(', ')}.`,
-        });
-      }
-      anime.tier = tier;
+    if (!ALLOWED_TIERS.includes(nextTier)) {
+      return res.status(400).json({
+        message: `Tier no válido. Valores permitidos: ${ALLOWED_TIERS.join(', ')}.`,
+      });
     }
 
-    // Regla de negocio: isFavorite solo puede ser true si status === "Visto"
-    if (anime.status !== 'Visto') {
-      if (isFavorite === true && status === undefined) {
+    const requestedFav = is_favorite !== undefined ? is_favorite : isFavorite;
+    let nextFavorite = currentAnime.is_favorite;
+
+    if (nextStatus !== 'Visto') {
+      if (requestedFav === true && status === undefined) {
         return res.status(400).json({
           message: 'Solo los animes con estado "Visto" pueden marcarse como favoritos.',
         });
       }
-      anime.isFavorite = false;
-    } else if (isFavorite !== undefined) {
-      anime.isFavorite = Boolean(isFavorite);
+      nextFavorite = false;
+    } else if (requestedFav !== undefined) {
+      nextFavorite = Boolean(requestedFav);
     }
 
-    anime.updatedAt = Date.now();
-    const updatedAnime = await anime.save();
+    const { data: updatedAnime, error: updateError } = await supabase
+      .from('animes')
+      .update({
+        status: nextStatus,
+        tier: nextTier,
+        is_favorite: nextFavorite,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (updateError) {
+      return res.status(500).json({ message: 'Error al actualizar el anime', error: updateError.message });
+    }
+
     res.json(updatedAnime);
   } catch (error) {
     res.status(500).json({ message: 'Error al actualizar el anime', error: error.message });
   }
 });
 
-// DELETE /api/animes/:id - Eliminar un anime
+// DELETE /api/animes/:id - Eliminar un anime en Supabase
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ message: 'ID de anime no válido.' });
+    const { data: deletedAnime, error } = await supabase
+      .from('animes')
+      .delete()
+      .eq('id', id)
+      .select()
+      .maybeSingle();
+
+    if (error) {
+      return res.status(400).json({ message: 'Error al eliminar el anime.', error: error.message });
     }
 
-    const deletedAnime = await Anime.findByIdAndDelete(id);
     if (!deletedAnime) {
       return res.status(404).json({ message: 'Anime no encontrado.' });
     }
 
-    res.json({ message: 'Anime eliminado correctamente.', id: deletedAnime._id });
+    res.json({ message: 'Anime eliminado correctamente.', id: deletedAnime.id });
   } catch (error) {
     res.status(500).json({ message: 'Error al eliminar el anime', error: error.message });
   }
